@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Logbook Digitizer · Sign in</title><style>
+:root{--bg:#f5f6f3;--card:#fff;--ink:#1b2430;--muted:#5d6878;--line:#b9c1cb;--pen:#2346b8}
+@media (prefers-color-scheme:dark){:root{--bg:#11161d;--card:#18202a;--ink:#e6ebf1;--muted:#97a3b3;--line:#3a4757;--pen:#8aa6ff;color-scheme:dark}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:16px}
+form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;width:100%;max-width:380px;display:grid;gap:12px}
+h1{margin:0;font-size:22px;text-transform:uppercase;letter-spacing:.5px}label{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+input{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+button{font:600 16px system-ui;padding:11px;border:0;border-radius:8px;background:var(--pen);color:#fff;cursor:pointer}
+.err{color:#b42318;font-size:14px}[hidden]{display:none}</style></head><body>
+<form method="post" action="/api/login"><h1>Logbook Digitizer</h1>
+<div><label for="n">Your name</label><input id="n" name="name" required maxlength="40" autocomplete="name"></div>
+<div><label for="p">Team password</label><input id="p" name="password" type="password" required autocomplete="current-password"></div><button>Sign in</button><div class="err" id="err" hidden>Wrong password.</div><div class="err" id="cfg" hidden>Sign-in is disabled: the site owner has not finished the security settings (APP_PASSWORD and SECRET_KEY).</div><script>if(/[?&]e=1/.test(location.search))document.getElementById("err").hidden=false;if(/[?&]e=config/.test(location.search))document.getElementById("cfg").hidden=false</script>
+<p style="margin:0;font-size:13px;color:var(--muted)">Your name is saved with every value you review.</p></form></body></html>
