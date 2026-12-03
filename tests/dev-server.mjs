@@ -31,12 +31,21 @@ http.createServer(async (req, res) => {
   if (fp.startsWith(path.join(ROOT, cfg.outputDirectory)) && fs.existsSync(fp) && fs.statSync(fp).isFile()) {
     res.writeHead(200, {"content-type": types[path.extname(fp)] || "application/octet-stream", ...extraHeaders(u.pathname)}); return fs.createReadStream(fp).pipe(res); }
   let target = null;
-  for (const r of cfg.rewrites) { const re = new RegExp("^" + r.source.replace(/:path\*/, "(.*)").replace(/:id/, "([^/]+)") + "$"); const m = u.pathname.match(re);
-    if (m) { target = r.destination.replace(/:path\*|:id/, m[1]); break; } }
+  // Like Vercel: every named parameter in a rewrite source (":name" or ":name*") is ALSO added to the
+  // destination's query string under its own name, overriding a same-named query parameter the
+  // browser sent (vercel.com/docs/routing/rewrites: "/resize/:width/:height" -> "/api/sharp?width=..&height=..").
+  let named = {};
+  for (const r of cfg.rewrites) {
+    const names = [];
+    const re = new RegExp("^" + r.source.replace(/:(\w+)(\*)?/g, (_, n, star) => { names.push(n); return star ? "(.*)" : "([^/]+)"; }) + "$");
+    const m = u.pathname.match(re);
+    if (m) { named = Object.fromEntries(names.map((n, i) => [n, m[i + 1]]));
+      target = r.destination.replace(/:(\w+)\*?/g, (_, n) => named[n] ?? ""); break; } }
   if (!target) { res.writeHead(404); return res.end("404"); }
   const chunks = []; for await (const c of req) chunks.push(c); const body = Buffer.concat(chunks);
   if (body.length > VERCEL_LIMIT) { res.writeHead(413); return res.end("FUNCTION_PAYLOAD_TOO_LARGE"); }   // Vercel's limit
   const t = new URL(target, u); for (const [k, v] of u.searchParams) if (!t.searchParams.has(k)) t.searchParams.set(k, v);
+  for (const [k, v] of Object.entries(named)) t.searchParams.set(k, v);
   const resp = await fn.fetch(new Request(t, {method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body}));
   const out = Buffer.from(await resp.arrayBuffer());
   if (out.length > VERCEL_LIMIT) { res.writeHead(500); return res.end("FUNCTION_RESPONSE_PAYLOAD_TOO_LARGE"); }
