@@ -135,7 +135,7 @@ async def main():
                 pass
             await pg.wait_for_timeout(350)
         check(await pg.eval_on_selector_all(".card", "e=>e.length") == 0, "review queue emptied")
-        hist = await pg.evaluate("fetch('/api/db/collection?path=readings').then(r=>r.json()).then(j=>j.docs.find(d=>d.id.endsWith('_6_FO1_GAS_CTR')).data)")
+        hist = await pg.evaluate("fetch('/api/db/collection?path=readings',{headers:{'x-lbd-path':'readings'}}).then(r=>r.json()).then(j=>j.docs.find(d=>d.id.endsWith('_6_FO1_GAS_CTR')).data)")
         check(hist["value"] == 9234419.404 and hist["history"][-1]["by"] == "u:Ali" and hist["aiValue"] == 9234919.408,
               "correction saved with reviewer name; machine value kept")
 

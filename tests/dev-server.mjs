@@ -44,7 +44,9 @@ http.createServer(async (req, res) => {
   if (!target) { res.writeHead(404); return res.end("404"); }
   const chunks = []; for await (const c of req) chunks.push(c); const body = Buffer.concat(chunks);
   if (body.length > VERCEL_LIMIT) { res.writeHead(413); return res.end("FUNCTION_PAYLOAD_TOO_LARGE"); }   // Vercel's limit
-  const t = new URL(target, u); for (const [k, v] of u.searchParams) if (!t.searchParams.has(k)) t.searchParams.set(k, v);
+  // DROP_QUERY=1 simulates a platform that forwards only the rewrite destination's own query.
+  const t = new URL(target, u);
+  if (process.env.DROP_QUERY !== "1") for (const [k, v] of u.searchParams) if (!t.searchParams.has(k)) t.searchParams.set(k, v);
   for (const [k, v] of Object.entries(named)) t.searchParams.set(k, v);
   const resp = await fn.fetch(new Request(t, {method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body}));
   const out = Buffer.from(await resp.arrayBuffer());

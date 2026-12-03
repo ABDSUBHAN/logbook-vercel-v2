@@ -2,9 +2,12 @@
    claude.ai, backed by this site's own server (records, images, Claude reading, downloads). */
 (() => {
   "use strict";
+  /* Each query field is also sent as an "x-lbd-<name>" header: Vercel rewrites may rewrite or drop
+     the query string on the way to the function, while headers always arrive unchanged. */
+  const argHeaders = (url) => { const h = {}; for (const [k, v] of new URL(url, location.href).searchParams) h["x-lbd-" + k] = v; return h; };
   const api = async (method, url, body, isForm) => {
     const r = await fetch(url, {method, credentials: "same-origin",
-      headers: body && !isForm ? {"Content-Type": "application/json"} : undefined,
+      headers: {...argHeaders(url), ...(body && !isForm ? {"Content-Type": "application/json"} : {})},
       body: body ? (isForm ? body : JSON.stringify(body)) : undefined});
     if (r.status === 401) { location.href = "/login.html"; throw {code: "revoked", message: "signed out"}; }
     let j = null; try { j = await r.json(); } catch (e) {}
@@ -132,7 +135,7 @@
       const small = await shrink(blob, 3_700_000);   // server accepts up to 3.8 MB per image
       if (small.size > 3_800_000) throw {code: "too_large", message: "page image too large"};
       const type = small === blob ? (opts.type || blob.type || "image/jpeg") : "image/jpeg";
-      const r = await fetch(`/api/assets?type=${enc(type)}`, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/octet-stream"}, body: small});
+      const r = await fetch(`/api/assets?type=${enc(type)}`, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/octet-stream", "x-lbd-type": type}, body: small});
       if (r.status === 401) { location.href = "/login.html"; throw {code: "revoked"}; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw {code: j.code || "upstream_error", message: j.message || r.statusText};

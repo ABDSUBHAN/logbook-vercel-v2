@@ -83,6 +83,9 @@ async function route(req) {
   // vercel.json rewrites pass the original path as ?__p= (falls back to the real pathname)
   const p = url.searchParams.get("__p") ? "/" + url.searchParams.get("__p").replace(/^\/+/, "") : url.pathname;
   const m = req.method;
+  // Request fields arrive as "x-lbd-<name>" headers (always intact through Vercel rewrites);
+  // the query string is only a fallback.
+  const arg = (k) => req.headers.get("x-lbd-" + k) ?? url.searchParams.get(k);
 
   if (p === "/api/health") {
     const status = {security: SECURE_CONFIG, database: !!(REDIS_URL && REDIS_TOKEN), images: !!env("BLOB_READ_WRITE_TOKEN"), claude: !!API_KEY};
@@ -118,8 +121,8 @@ async function route(req) {
   if (p === "/api/db/version") return json({v: String((await redis("GET", "lbd:v")) ?? "0")});
   if (p === "/api/db/collection" && m === "GET") {
     // paged so a growing collection never exceeds Vercel's 4.5 MB response limit
-    const {coll} = checkPath(url.searchParams.get("path"), false);
-    const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+    const {coll} = checkPath(arg("path"), false);
+    const offset = Math.max(0, parseInt(arg("offset") || "0", 10) || 0);
     const keys = ((await redis("HKEYS", `lbd:c:${coll}`)) || []).sort();
     const page = keys.slice(offset, offset + PAGE_LIMIT);
     const vals = page.length ? await redis("HMGET", `lbd:c:${coll}`, ...page) : [];
@@ -128,7 +131,7 @@ async function route(req) {
     return json({docs, next, total: keys.length});
   }
   if (p === "/api/db/doc") {
-    const {coll, id} = checkPath(url.searchParams.get("path"), true);
+    const {coll, id} = checkPath(arg("path"), true);
     const key = `lbd:c:${coll}`;
     if (m === "GET") { const raw = await redis("HGET", key, id); return json({exists: raw != null, data: raw ? JSON.parse(raw) : null}); }
     if (m === "DELETE") { await redis("HDEL", key, id); await redis("INCR", "lbd:v"); return json({ok: true}); }
@@ -152,7 +155,7 @@ async function route(req) {
   // there is deliberately no fallback to public storage.
   if (p === "/api/assets" && m === "POST") {
     if (!env("BLOB_READ_WRITE_TOKEN")) return fail("capability_disabled", "image storage is not connected (create a private Blob store)", 503);
-    const ctype = (url.searchParams.get("type") || req.headers.get("content-type") || "").split(";")[0];
+    const ctype = (arg("type") || req.headers.get("content-type") || "").split(";")[0];
     if (!["image/jpeg", "image/png", "image/webp"].includes(ctype)) return fail("unsupported_type", ctype);
     let buf; try { buf = await readBody(req, MAX_IMAGE_BYTES); } catch { return fail("too_large", `image over ${MAX_IMAGE_BYTES} bytes`, 413); }
     if (!buf.length) return fail("invalid_request", "empty");
