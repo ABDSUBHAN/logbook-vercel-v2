@@ -370,7 +370,14 @@ function aiErrorText(e){
     sampling_disabled:"Claude is turned off for this account. Values can be typed in Review.",
     images_unavailable:"This view cannot send images to Claude. Values can be typed in Review.",
     invalid_json:"Claude's answer could not be read for this page. Values can be typed in Review.",
-    image_rejected:"The image was rejected (too large or unreadable)."})[e?.code] || "Claude could not read this page. Values can be typed in Review.";
+    image_rejected:"The image was rejected (too large or unreadable).",
+    billing:"Claude could not run: the Anthropic account has no API credit. Add credit at platform.claude.com (Billing), then upload again.",
+    bad_key:"Claude could not run: ANTHROPIC_API_KEY on the server is wrong or was deleted. Replace it in Vercel and redeploy.",
+    key_forbidden:"Claude could not run: this API key is not allowed to use the model. Check the key's workspace at platform.claude.com.",
+    model_unavailable:"Claude could not run: the model is not available to this API key. Set CLAUDE_MODEL in Vercel or contact the site owner.",
+    overloaded:"Claude is temporarily overloaded. The page is saved; upload it again in a few minutes.",
+    payload_too_large:"The page image was too large to send. Try a smaller photo."})[e?.code]
+    || ("Claude could not read this page. Values can be typed in Review." + (e?.code ? ` (reason: ${e.code}${e.message ? " - " + String(e.message).slice(0,160) : ""})` : ""));
 }
 
 /* ------------------------------------------------------------------ numbers */

@@ -1,3 +1,4 @@
+from fastapi.responses import JSONResponse
 """Fake Anthropic Messages API for local testing (returns canned transcriptions of the sample book)."""
 import json, itertools
 from fastapi import FastAPI, Request
@@ -17,6 +18,12 @@ it = itertools.cycle(PAGES); calls = []
 @app.post("/v1/messages")
 async def messages(req: Request):
     body = await req.json(); calls.append({"key": req.headers.get("x-api-key"), "images": sum(1 for c in body["messages"][0]["content"] if c["type"] == "image"), "model": body["model"]})
+    # error modes chosen by the (fake) key, mirroring the real API's error bodies
+    k = req.headers.get("x-api-key")
+    if k == "fake-no-credit":
+        return JSONResponse({"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}, 400)
+    if k == "fake-revoked":
+        return JSONResponse({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}, 401)
     text = body["messages"][0]["content"][-1]["text"]
     out = {"value":"39001.777","drum_digits":"039001","dials":[{"multiplier":.1,"digit":7,"position":7.7}],"confidence":.8} if "flow totaliser" in text else next(it)
     return {"content":[{"type":"text","text":"```json\n"+json.dumps(out)+"\n```"}],"stop_reason":"end_turn"}

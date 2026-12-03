@@ -274,3 +274,14 @@ def test_sample_uses_server_key_and_confirmed_model():
         assert c.get("/api/me").json()["claude"] is False
         r = c.post("/api/sample", json={"prompt": "x", "images": []})
         assert r.status_code == 503 and r.json()["code"] == "unavailable"
+
+
+def test_claude_failures_are_named_not_hidden():
+    """A Claude error must reach the page with a cause the owner can act on."""
+    img = {"type": "image/jpeg", "data": base64.b64encode(JPEG).decode()}
+    for key, code in [("fake-no-credit", "billing"), ("fake-revoked", "bad_key")]:
+        with app(ANTHROPIC_API_KEY=key) as c:
+            login(c)
+            r = c.post("/api/sample", json={"prompt": "x", "images": [img]})
+            assert r.status_code == 502 and r.json()["code"] == code, r.text
+            assert key not in r.text

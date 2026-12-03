@@ -204,7 +204,18 @@ async function route(req) {
         body: JSON.stringify({model: MODEL, max_tokens: 4000, messages: [{role: "user", content}]})});
     } catch (e) { return fail("upstream_error", String(e).slice(0, 200), 502); }
     if (r.status === 429) return fail("rate_limited", "Anthropic API rate limit", 429);
-    if (!r.ok) return fail("upstream_error", (await r.text()).slice(0, 300), 502);
+    if (!r.ok) {
+      // Name the cause so the page can say what to fix (Anthropic error bodies never contain the key).
+      const raw = (await r.text()).slice(0, 500);
+      let msg = raw; try { msg = JSON.parse(raw)?.error?.message || raw; } catch {}
+      console.error("Claude API error", r.status, msg);
+      const code = /credit balance/i.test(msg) ? "billing"
+        : r.status === 401 ? "bad_key"
+        : r.status === 403 ? "key_forbidden"
+        : r.status === 404 || /model/i.test(msg) && r.status === 400 ? "model_unavailable"
+        : r.status === 529 || r.status >= 500 ? "overloaded" : "upstream_error";
+      return fail(code, String(msg).slice(0, 300), 502);
+    }
     const out = await r.json();
     const text = (out.content || []).filter(b => b.type === "text").map(b => b.text).join("");
     if (!text.trim()) return fail("empty_completion", "no text", 502);
