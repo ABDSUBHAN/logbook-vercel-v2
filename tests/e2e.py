@@ -101,20 +101,51 @@ async def main():
             const raw=imgs.reduce((a,b)=>a+b.size,0);const body=await window.__lbdBuildSampleBody('p'.repeat(6000),imgs);return [raw,body.length]}""")
         check(size[0] > 12_000_000 and size[1] <= 4_000_000, f"worst case: {size[0]:,} raw bytes of images -> request body {size[1]:,} bytes")
 
-        # ---- a 13 MB phone photo (meter) still goes through the 4.5 MB limit
-        await pg.evaluate("""async ()=>{const b=await window.__mkNoise(4000,3000,0.97);window.__big=b.size;
-            const f=new File([b],'big_meter.jpg',{type:'image/jpeg'});const dt=new DataTransfer();dt.items.add(f);
-            const inp=document.getElementById('fileInput');inp.files=dt.files;inp.dispatchEvent(new Event('change'));}""")
+        # ---- UI: blue button reads "Read"; the second type is the shift-wise gas counter
+        check(await pg.inner_text("#processBtn") == "Read" and await pg.inner_text("#typeGas") == "Shift-wise gas counter"
+              and await pg.locator("#typeMeter, #sampleMeterBtn").count() == 0, "button says Read; FQ meter tab replaced by Shift-wise gas counter")
+
+        # ---- a 13 MB phone photo of a shift-wise gas counter sheet still goes through the 4.5 MB limit
+        async def pick(name):
+            await pg.evaluate("""async (n)=>{const b=await window.__mkNoise(4000,3000,0.97);window.__big=b.size;
+                const f=new File([b],n,{type:'image/jpeg'});const dt=new DataTransfer();dt.items.add(f);
+                const inp=document.getElementById('fileInput');inp.files=dt.files;inp.dispatchEvent(new Event('change'));}""", name)
+        await pick("gas_sheet_nov.jpg")
         big = await pg.evaluate("window.__big")
-        await pg.click("#typeMeter"); await pg.click("#processBtn")
+        await pg.click("#typeGas"); await pg.click("#processBtn")
         await until(pg, "[...document.querySelectorAll('#jobs .chip')].filter(c=>['saved','failed','rejected'].includes(c.textContent)).length>=2", 120)
         first = (await pg.inner_text("#jobs")).split("\n")
         check(first[1] == "SAVED" and big > 4_500_000, f"{big/1e6:.1f} MB photo accepted and saved")
+        check("53 values found" in first[2] and "1 empty" in first[2], "gas sheet: " + first[2])
+        gas_review = int(first[2].split(" to review")[0].split("· ")[-1])
+
+        import datetime
+        t = datetime.date.today(); yr = t.year if datetime.date(t.year, 11, 1) <= t + datetime.timedelta(days=7) else t.year - 1
+        docs = await pg.evaluate("fetch('/api/db/collection?path=readings',{headers:{'x-lbd-path':'readings'}}).then(r=>r.json()).then(j=>j.docs)")
+        gas = [d["data"] for d in docs if d["data"].get("sheet") == "gas" and d["data"]["kind"] == "counter"]
+        check(len(gas) == 54 and {g["date"] for g in gas} == {f"{yr}-11-0{i}" for i in (1, 2, 3)}
+              and {g["time"] for g in gas} == {"14:00", "22:00", "06:00"},
+              f"each row saved under its own written date ({yr}-11-01..03) and shift, not the upload date")
+        mis = next(g for g in gas if g["date"].endswith("11-02") and g["time"] == "22:00" and g["tag"] == "050-F01.GAS")
+        check(mis["status"] == "needs_review" and any("Higher than the shift after" in m for m in mis["messages"]),
+              "misread 9585454.298 caught by the shift sequence check")
+        still = next(g for g in gas if g["date"].endswith("11-02") and g["time"] == "14:00" and g["tag"] == "050-F02.GAS")
+        check(still["status"] == "auto_accepted", "unchanged counter confirmed by the shifts before and after")
+
+        # ---- "only this date": a photo of the same kind of sheet, import only 2-Nov
+        await pick("gas_sheet_photo2.jpg"); await pg.fill("#gasOnly", f"{yr}-11-02"); await pg.click("#processBtn")
+        await until(pg, "[...document.querySelectorAll('#jobs .chip')].filter(c=>['saved','failed','rejected'].includes(c.textContent)).length>=3", 120)
+        job2 = (await pg.inner_text("#jobs")).split("\n")[2]
+        docs = await pg.evaluate("fetch('/api/db/collection?path=readings',{headers:{'x-lbd-path':'readings'}}).then(r=>r.json()).then(j=>j.docs)")
+        mine = [d["data"] for d in docs if d["data"].get("file") == "gas_sheet_photo2.jpg"]
+        check(len(mine) == 18 and {m["date"] for m in mine} == {f"{yr}-11-02"}, f"only the chosen date imported ({job2})")
+        gas_review += int(job2.split(" to review")[0].split("· ")[-1])
+        await pg.fill("#gasOnly", "")
 
         # ---- review
         await pg.click("#tab-review"); await pg.wait_for_timeout(1200)
         n = await pg.eval_on_selector_all(".card", "e=>e.length")
-        check(n == 17, f"review queue has {n} items (16 book + 1 meter)")
+        check(n == 16 + gas_review, f"review queue has {n} items (16 book + {gas_review} gas sheet)")
         imgs = await pg.evaluate("Promise.all([...document.querySelectorAll('.crop')].map(e=>fetch(e.dataset.zoom).then(r=>r.status)))")
         check(imgs and all(s == 200 for s in imgs), f"{len(imgs)} review images load from private storage")
         sugg = await pg.evaluate("[...document.querySelectorAll('.sugg b')].map(e=>e.textContent)")
@@ -161,6 +192,22 @@ async def main():
             check(ws["D32"].value == 9234419.404 and ws["D34"].value == "=D32-D28", "Excel cells D32 / D34 correct")
         except ImportError:
             print("SKIP openpyxl not installed: Excel cell check not run")
+        os.remove(out)
+
+        # ---- Excel for the gas sheet month: readings land in their own day and shift rows
+        await pg.fill("#xMonth", f"{yr}-11"); await pg.click("#xBtn")
+        await until(pg, "document.getElementById('xDl')?.textContent.includes('-11.xlsx')", 60)
+        async with pg.expect_download() as dl:
+            await pg.click("#xDl")
+        d = await dl.value; await d.save_as(out)
+        try:
+            import openpyxl
+            ws = openpyxl.load_workbook(out)["Format"]
+            check(ws["D4"].value == 9523209.866 and ws["F7"].value == 703257.9094 and ws["D12"].value == 9547640.185
+                  and ws["H4"].value is None,
+                  "gas sheet Excel: 1-Nov 22:00 F01 -> D4, 2-Nov 14:00 F03 -> F7 (4 decimals kept), 3-Nov 22:00 -> D12; furnace held until unit confirmed")
+        except ImportError:
+            print("SKIP openpyxl not installed")
         os.remove(out)
 
         # ---- sign out

@@ -201,7 +201,7 @@ async function route(req) {
     let r;
     try {
       r = await fetch(`${BASE_URL}/v1/messages`, {method: "POST", headers: {"x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        body: JSON.stringify({model: MODEL, max_tokens: 4000, messages: [{role: "user", content}]})});
+        body: JSON.stringify({model: MODEL, max_tokens: 8000, messages: [{role: "user", content}]})});
     } catch (e) { return fail("upstream_error", String(e).slice(0, 200), 502); }
     if (r.status === 429) return fail("rate_limited", "Anthropic API rate limit", 429);
     if (!r.ok) {
