@@ -72,7 +72,9 @@
     get: () => allDocs(path),
     onSnapshot: (next, err) => subscribe(() => allDocs(path), next, err),
   });
-  const db = {doc: docRef, collection: colRef};
+  // clear(): {password, all:true} or {password, readings:[ids], documents:[ids]}; the server checks the team password
+  const clear = (body) => write(() => api("POST", "/api/db/clear", body));
+  const db = {doc: docRef, collection: colRef, clear};
 
   /* Claude reading goes through the server, which holds the API key */
   const parseJson = (text) => {

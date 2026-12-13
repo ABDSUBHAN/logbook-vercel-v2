@@ -10,7 +10,7 @@ const redisSrv = http.createServer((req, res) => { let b = ""; req.on("data", c 
   if (req.headers.authorization !== "Bearer t") { res.writeHead(401); return res.end('{"error":"unauthorized"}'); }
   const [cmd, ...a] = JSON.parse(b); let result = null; const h = k => store.get(k) ?? (store.set(k, new Map()), store.get(k));
   switch (cmd) { case "HSET": h(a[0]).set(a[1], a[2]); result = 1; break; case "HGET": result = store.get(a[0])?.get(a[1]) ?? null; break;
-    case "HGETALL": result = [...(store.get(a[0]) ?? new Map())].flat(); break; case "HDEL": result = store.get(a[0])?.delete(a[1]) ? 1 : 0; break;
+    case "HGETALL": result = [...(store.get(a[0]) ?? new Map())].flat(); break; case "HDEL": result = a.slice(1).filter(k => store.get(a[0])?.delete(k)).length; break;
     case "INCR": { const v = (+store.get(a[0]) || 0) + 1; store.set(a[0], String(v)); result = v; break; }
     case "GET": result = store.get(a[0]) ?? null; break;
     case "HKEYS": result = [...(store.get(a[0]) ?? new Map()).keys()]; break;

@@ -133,19 +133,36 @@ async def main():
         check(still["status"] == "auto_accepted", "unchanged counter confirmed by the shifts before and after")
 
         # ---- "only this date": a photo of the same kind of sheet, import only 2-Nov
-        await pick("gas_sheet_photo2.jpg"); await pg.fill("#gasOnly", f"{yr}-11-02"); await pg.click("#processBtn")
+        await pick("gas_sheet_photo2.jpg"); await pg.fill("#onlyDate", f"{yr}-11-02"); await pg.click("#processBtn")
         await until(pg, "[...document.querySelectorAll('#jobs .chip')].filter(c=>['saved','failed','rejected'].includes(c.textContent)).length>=3", 120)
         job2 = (await pg.inner_text("#jobs")).split("\n")[2]
         docs = await pg.evaluate("fetch('/api/db/collection?path=readings',{headers:{'x-lbd-path':'readings'}}).then(r=>r.json()).then(j=>j.docs)")
         mine = [d["data"] for d in docs if d["data"].get("file") == "gas_sheet_photo2.jpg"]
         check(len(mine) == 18 and {m["date"] for m in mine} == {f"{yr}-11-02"}, f"only the chosen date imported ({job2})")
         gas_review += int(job2.split(" to review")[0].split("· ")[-1])
-        await pg.fill("#gasOnly", "")
+        await pg.fill("#onlyDate", "")
 
         # ---- review
         await pg.click("#tab-review"); await pg.wait_for_timeout(1200)
         n = await pg.eval_on_selector_all(".card", "e=>e.length")
         check(n == 16 + gas_review, f"review queue has {n} items (16 book + {gas_review} gas sheet)")
+        # ---- Save all, limited to one date with the Date filter
+        await pg.select_option("#revDate", f"{yr}-11-02"); await pg.wait_for_timeout(500)
+        shown = await pg.eval_on_selector_all(".card", "e=>e.length")
+        await pg.click("#saveAllBtn"); await pg.wait_for_timeout(300)
+        summ = await pg.inner_text("#bulkSummary")
+        if os.environ.get("SHOTS"): await pg.screenshot(path=os.environ["SHOTS"] + "/review_saveall.png")
+        check("problem flag" in summ, "Save all warns about flagged readings: " + summ)
+        await pg.click("#bulkGo")
+        await until(pg, "!document.getElementById('bulkDlg').open", 60); await pg.wait_for_timeout(800)
+        docs = await pg.evaluate("fetch('/api/db/collection?path=readings',{headers:{'x-lbd-path':'readings'}}).then(r=>r.json()).then(j=>j.docs.map(d=>d.data))")
+        nov2 = [d for d in docs if d.get("date") == f"{yr}-11-02" and d["kind"] == "counter"]
+        left = [d for d in nov2 if d["status"] == "needs_review"]
+        other_open = [d for d in docs if d.get("sheet") == "gas" and d.get("date") != f"{yr}-11-02" and d["status"] == "needs_review"]
+        check(shown > len(left) and left and all(d.get("problems", 0) > 0 for d in left)
+              and any(d["status"] == "verified" and d["by"] for d in nov2) and other_open,
+              f"Save all on 2-Nov saved {shown - len(left)} readings, left {len(left)} flagged ones, other dates untouched")
+        await pg.select_option("#revDate", ""); await pg.wait_for_timeout(500)
         imgs = await pg.evaluate("Promise.all([...document.querySelectorAll('.crop')].map(e=>fetch(e.dataset.zoom).then(r=>r.status)))")
         check(imgs and all(s == 200 for s in imgs), f"{len(imgs)} review images load from private storage")
         sugg = await pg.evaluate("[...document.querySelectorAll('.sugg b')].map(e=>e.textContent)")
@@ -210,12 +227,66 @@ async def main():
             print("SKIP openpyxl not installed")
         os.remove(out)
 
+        # ---- update YOUR workbook: other layout (extra title row), dates written as text, an old value to replace
+        try:
+            import openpyxl
+            wbk = openpyxl.Workbook(); ws = wbk.active; ws.title = "Nov sheet"
+            ws["A1"] = "GAS AND FURNACE FQ READING - NOVEMBER"
+            for c, v in zip("ABCDH", ["S.NO", "DATE", "TIME", "GAS COUNTER READING", "FURNACE COUNTER READING"]): ws[f"{c}2"] = v
+            for c, v in zip("DEFHIJ", ["FO1", "FO2", "FO3", "FO1", "FO2", "FO3"]): ws[f"{c}3"] = v
+            r0 = 4
+            for i, day in enumerate([1, 2, 3]):
+                r = r0 + i * 4
+                ws[f"A{r}"] = day; ws[f"B{r}"] = f"{day}-Nov"
+                for k, t in enumerate(["14:00", "22:00", "6:00"]): ws[f"C{r + k}"] = t
+                ws[f"A{r + 3}"] = "CONSUMPTION"; ws[f"D{r + 3}"] = f"=D{r + 1}-D{r}"
+            ws["D4"] = 111.0      # 1-Nov 14:00 gas FO1: human-verified reading must replace it
+            ws["D5"] = 222.0      # 1-Nov 22:00 gas FO1: only auto-confirmed, so it must be kept
+            mine_x = os.path.join(HERE, "my_nov.xlsx"); wbk.save(mine_x)
+            await pg.fill("#xMonth", f"{yr}-10")     # a wrong month on purpose: the dates in the file decide
+            await pg.set_input_files("#xBase", mine_x)
+            check(await pg.input_value("#xMode") == "update", "uploading a working copy switches to updating it")
+            await pg.click("#xBtn"); await until(pg, "document.getElementById('xDl')?.textContent.includes('my_nov_updated.xlsx')", 60)
+            async with pg.expect_download() as dl:
+                await pg.click("#xDl")
+            d = await dl.value; await d.save_as(out)
+            w2 = openpyxl.load_workbook(out)["Nov sheet"]
+            rep_txt = await pg.inner_text("#xReport")
+            check(w2["D4"].value == 9519302.944 and w2["D5"].value == 222.0 and w2["E8"].value == 1192725.173
+                  and w2["D7"].value == "=D5-D4" and "matched by the dates already in your workbook: 3" in rep_txt,
+                  "your workbook updated in the same cells, rows found by its own dates (verified replaces, auto-confirmed kept)")
+            os.remove(out); os.remove(mine_x)
+            await pg.set_input_files("#xBase", [])
+        except ImportError:
+            print("SKIP openpyxl not installed")
+
+        # ---- Clear records: password required; a date range, then everything
+        await pg.click("#tab-records"); await pg.click("#clearBtn")
+        await pg.fill("#clrFrom", f"{yr}-11-03"); await pg.fill("#clrTo", f"{yr}-11-03")
+        cnt = await pg.inner_text("#clrCount")
+        if os.environ.get("SHOTS"): await pg.screenshot(path=os.environ["SHOTS"] + "/clear.png")
+        await pg.fill("#clrPw", "not-the-password"); await pg.click("#clrGo")
+        await until(pg, "document.getElementById('clrMsg').textContent.includes('not the team password')", 20)
+        await pg.fill("#clrPw", "plant-pass-123"); await pg.click("#clrGo")
+        await until(pg, "!document.getElementById('clearDlg').open", 20); await pg.wait_for_timeout(800)
+        docs = await pg.evaluate("fetch('/api/db/collection?path=readings',{headers:{'x-lbd-path':'readings'}}).then(r=>r.json()).then(j=>j.docs.map(d=>d.data))")
+        check("Deletes 18 reading(s)" in cnt and not any(d.get("date") == f"{yr}-11-03" for d in docs) and any(d.get("date") == f"{yr}-11-02" for d in docs),
+              "clear by date range: wrong password refused, only 3-Nov deleted")
+        await pg.click("#clearBtn"); await pg.check("#clrAll"); await pg.fill("#clrPw", "plant-pass-123"); await pg.click("#clrGo")
+        await until(pg, "!document.getElementById('clearDlg').open", 30); await pg.wait_for_timeout(800)
+        left = await pg.evaluate("Promise.all(['readings','documents'].map(p=>fetch('/api/db/collection?path='+p,{headers:{'x-lbd-path':p}}).then(r=>r.json()).then(j=>j.total)))")
+        blog = httpx.get("http://127.0.0.1:8795/__log").json()
+        check(left == [0, 0] and any(e.get("deleted") for e in blog["log"]) and "No records yet" in await pg.inner_text("#recTable"),
+              "clear everything: no readings or files left, page images deleted from storage")
+
         # ---- sign out
         await pg.goto(BASE + "/api/logout"); await pg.wait_for_timeout(600)
         check(pg.url.endswith("/login.html") and (await pg.request.get(BASE + "/api/me")).status == 401, "sign out ends the session")
 
         # the 401s logged while signed out (before sign-in / after sign-out) are the intended redirect
+        # ...and the one 403 is the deliberate wrong-password attempt in the Clear records test
         real = [e for e in errs if "status of 401" not in e]
+        if sum("status of 403" in e for e in real) == 1: real = [e for e in real if "status of 403" not in e]
         check(not real, "no page errors, console errors or CSP violations" + ("" if not real else f": {real[:3]}"))
         await b.close()
 

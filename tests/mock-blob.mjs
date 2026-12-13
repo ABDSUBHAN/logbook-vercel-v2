@@ -16,6 +16,11 @@ http.createServer(async (req, res) => {
   if (u.pathname === "/__mode" && req.method === "POST") { mode = JSON.parse(body).mode; log.length = 0; return send(res, 200, {mode}); }
   if (u.pathname === "/__log") return send(res, 200, {mode, log, stored: blobs.size});
   const auth = req.headers.authorization === `Bearer ${TOKEN}`;
+  if (req.method === "POST" && u.pathname === "/delete") {   // del(): {urls:[...]}
+    if (mode === "down") return send(res, 503, {error: {code: "service_unavailable"}});
+    const urls = JSON.parse(body).urls || []; for (const x of urls) blobs.delete(new URL(x).pathname);
+    log.push({deleted: urls.length}); return send(res, 200, {});
+  }
   if (req.method === "PUT" && u.pathname === "/") {
     const access = req.headers["x-vercel-blob-access"]; const pathname = u.searchParams.get("pathname");
     log.push({access, pathname, bytes: body.length});

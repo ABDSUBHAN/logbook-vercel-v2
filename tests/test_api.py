@@ -285,3 +285,22 @@ def test_claude_failures_are_named_not_hidden():
             r = c.post("/api/sample", json={"prompt": "x", "images": [img]})
             assert r.status_code == 502 and r.json()["code"] == code, r.text
             assert key not in r.text
+
+
+def test_clear_records_needs_the_team_password():
+    with app() as c:
+        login(c)
+        for i in range(3):
+            c.put("/api/db/doc", params={"path": f"readings/r{i}"}, json={"date": "2026-11-0" + str(i + 1)})
+        c.put("/api/db/doc", params={"path": "documents/d1"}, json={"pages": []})
+        r = c.post("/api/db/clear", json={"password": "wrong", "all": True})
+        assert r.status_code == 403 and r.json()["code"] == "wrong_password"
+        assert c.post("/api/db/clear", json={"password": PASSWORD, "readings": ["../x"]}).status_code == 400
+        r = c.post("/api/db/clear", json={"password": PASSWORD, "readings": ["r0", "r1"]})
+        assert r.status_code == 200 and r.json()["readings"] == 2
+        assert c.get("/api/db/collection", params={"path": "readings"}).json()["total"] == 1
+        r = c.post("/api/db/clear", json={"password": PASSWORD, "all": True})
+        assert r.json()["readings"] == 1 and r.json()["documents"] == 1
+        assert c.get("/api/db/collection", params={"path": "documents"}).json()["total"] == 0
+        c.cookies.clear()
+        assert c.post("/api/db/clear", json={"password": PASSWORD, "all": True}).status_code == 401

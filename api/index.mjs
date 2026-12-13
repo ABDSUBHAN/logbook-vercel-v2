@@ -151,6 +151,47 @@ async function route(req) {
     return json({ok: true});
   }
 
+  // -------- clear records: needs the team password again, so one click can never wipe the shared data.
+  // {password, all:true} = every reading, document and stored page image (settings are kept);
+  // {password, readings:[ids], documents:[ids]} = only those (and the page images of those documents).
+  if (p === "/api/db/clear" && m === "POST") {
+    let body; try { body = JSON.parse((await readBody(req, 1_000_000)).toString() || "null"); }
+    catch (e) { return e.code === "too_large" ? fail("too_large", "too many ids at once", 413) : fail("invalid_argument", "body is not JSON"); }
+    if (!body || typeof body !== "object") return fail("invalid_argument", "body must be an object");
+    const a = crypto.createHash("sha256").update(String(body.password || "")).digest(), b = crypto.createHash("sha256").update(PASSWORD).digest();
+    if (!crypto.timingSafeEqual(a, b)) { await new Promise(r => setTimeout(r, 800)); return fail("wrong_password", "the team password is not correct", 403); }
+    const ids = (v) => { if (v == null) return []; if (!Array.isArray(v) || v.length > 20000 || !v.every(x => typeof x === "string" && SEG.test(x))) throw Object.assign(new Error("bad ids"), {code: "invalid_argument"}); return v; };
+    let readings, documents;
+    try { readings = ids(body.readings); documents = ids(body.documents); } catch { return fail("invalid_argument", "ids must be a list of record ids"); }
+    const hdel = async (key, list) => { for (let i = 0; i < list.length; i += 200) await redis("HDEL", key, ...list.slice(i, i + 200)); };
+    // page images that belong to the documents being removed
+    let assetIds = [];
+    if (body.all === true) {
+      readings = (await redis("HKEYS", "lbd:c:readings")) || [];
+      documents = (await redis("HKEYS", "lbd:c:documents")) || [];
+      assetIds = (await redis("HKEYS", "lbd:blobs")) || [];
+    } else if (documents.length) {
+      for (let i = 0; i < documents.length; i += 200) {
+        const raws = (await redis("HMGET", "lbd:c:documents", ...documents.slice(i, i + 200))) || [];
+        for (const raw of raws) { try { for (const pg of JSON.parse(raw)?.pages || []) if (pg.asset && SEG.test(pg.asset)) assetIds.push(pg.asset); } catch {} }
+      }
+    }
+    let imagesDeleted = 0, imageError = null;
+    if (assetIds.length && env("BLOB_READ_WRITE_TOKEN")) {
+      const urls = [];
+      for (let i = 0; i < assetIds.length; i += 200) {
+        const vals = (await redis("HMGET", "lbd:blobs", ...assetIds.slice(i, i + 200))) || [];
+        vals.forEach(v => { if (v && v.startsWith("private:")) urls.push(v.slice(8)); });
+      }
+      try { const {del} = await import("@vercel/blob"); for (let i = 0; i < urls.length; i += 100) await del(urls.slice(i, i + 100)); imagesDeleted = urls.length; await hdel("lbd:blobs", assetIds); }
+      catch (e) { imageError = "page images could not be deleted from storage; the records were still cleared"; console.error("blob delete failed", e?.message); }
+    }
+    await hdel("lbd:c:readings", readings); await hdel("lbd:c:documents", documents);
+    await redis("INCR", "lbd:v");
+    console.log("records cleared by", user, {readings: readings.length, documents: documents.length, imagesDeleted});
+    return json({ok: true, readings: readings.length, documents: documents.length, imagesDeleted, imageError});
+  }
+
   // -------- images: PRIVATE Vercel Blob only. If private storage is unavailable the upload fails;
   // there is deliberately no fallback to public storage.
   if (p === "/api/assets" && m === "POST") {

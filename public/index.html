@@ -148,10 +148,10 @@ details summary{cursor:pointer;font-weight:600}
       <div class="grow"><label for="bookDate">Date (only if not written on the page)</label><input type="date" id="bookDate"></div>
     </div>
     <p class="hint" id="bookHint" style="margin:0">The book has one reading per day; the Excel sheet has three slots and computes daily consumption from the 22:00 rows, so 22:00 is the default. Confirm with the plant.</p>
-    <div class="row" id="gasOpts" hidden>
-      <div class="grow"><label for="gasOnly">Only import this date (optional)</label><input type="date" id="gasOnly"></div>
+    <div class="row">
+      <div class="grow"><label for="onlyDate">Only import this date (optional)</label><input type="date" id="onlyDate"></div>
     </div>
-    <p class="hint" id="gasHint" style="margin:0" hidden>For the GAS COUNTER / FURNACE COUNTER READING sheet. Every row is saved under the date written in its DATE column (for example 1-Nov) and its shift (14:00, 22:00, 6:00), never the upload date. The sheet shows no year, so the most recent matching date that is not in the future is used. Pick a date above to import only that day's row from the photo.</p>
+    <p class="hint" id="gasHint" style="margin:0" hidden>For the GAS COUNTER / FURNACE COUNTER READING sheet. Every row is saved under the date written in its DATE column (for example 1-Nov) and its shift (14:00, 22:00, 6:00), never the upload date. The sheet shows no year, so the most recent matching date that is not in the future is used. Pick a date in the box above to import only that day's row from the photo.</p>
     <div class="drop" id="drop">
       <p><b>Drop PDFs or photos here</b></p>
       <p><input type="file" id="fileInput" multiple accept="application/pdf,image/*"></p>
@@ -174,8 +174,14 @@ details summary{cursor:pointer;font-weight:600}
   <div class="row" style="margin-bottom:12px">
     <div class="grow"><label for="reviewFilter">Show</label>
       <select id="reviewFilter"><option value="open">Waiting for review</option><option value="done">Reviewed (verified, corrected, rejected)</option></select></div>
+    <div class="grow"><label for="revDate">Date</label><select id="revDate"><option value="">All dates</option></select></div>
+    <div class="grow"><label for="revFile">File</label><select id="revFile"><option value="">All files</option></select></div>
     <div class="grow"><label for="autoAcceptToggle">Auto-accept when Claude is at least 95% sure</label>
       <select id="autoAcceptToggle"><option value="off">Off: arithmetic cross-check only (safer)</option><option value="on">On</option></select></div>
+  </div>
+  <div class="row" id="bulkBar" style="margin-bottom:12px;align-items:center">
+    <button class="primary" type="button" id="saveAllBtn">Save all shown</button>
+    <span class="hint" id="bulkHint" style="margin:0">Saves every reading listed below as checked, with any numbers you typed. You confirm first.</span>
   </div>
   <div class="queue" id="queue"></div>
 </section>
@@ -190,6 +196,7 @@ details summary{cursor:pointer;font-weight:600}
       <select id="recFilter"><option value="all">All except not recorded</option><option value="accepted">Accepted only</option><option value="needs_review">Waiting for review</option><option value="everything">Everything</option></select></div>
     <button type="button" id="csvBtn">Download CSV</button>
     <button type="button" id="jsonBtn">Download JSON</button>
+    <button class="bad" type="button" id="clearBtn">Clear records…</button>
   </div>
   <div class="tablewrap" id="recTable"></div>
 </section>
@@ -202,10 +209,10 @@ details summary{cursor:pointer;font-weight:600}
     <div class="row">
       <div class="grow"><label for="xMonth">Month</label><input type="month" id="xMonth"></div>
       <div class="grow"><label for="xMode">If a cell already has a value</label>
-        <select id="xMode"><option value="append">Keep it (fill empty cells only)</option><option value="update">Replace with human-verified values</option></select></div>
+        <select id="xMode"><option value="append">Keep it (fill empty cells only)</option><option value="update">Update it with the human-verified value</option></select></div>
     </div>
     <div><label for="xBase">Your working copy (optional .xlsx)</label><input type="file" id="xBase" accept=".xlsx">
-      <p class="hint" style="margin:6px 0 0">Leave empty to start from the template. Your file is never changed; you get a new copy.</p></div>
+      <p class="hint" style="margin:6px 0 0">Leave empty to start from the template for the month above. Upload your own filled copy to update it: the app finds the GAS / FURNACE columns and matches each reading to the row with the same DATE and TIME already in your sheet, so values land in the same cells. Your file is never changed; you get an updated copy.</p></div>
     <div><label><input type="checkbox" id="xHfo" style="width:auto;margin-right:6px">Furnace-oil (HFO) unit confirmed</label>
       <p class="hint" style="margin:0">The book prints M3 for HFO while the sheet says litres. HFO values are held back until this is ticked.</p></div>
     <div class="row"><button class="primary" type="button" id="xBtn">Generate workbook</button></div>
@@ -214,6 +221,24 @@ details summary{cursor:pointer;font-weight:600}
 </section>
 </main>
 
+<dialog id="bulkDlg"><div class="stack" style="padding:18px;max-width:520px">
+  <h2 style="margin:0">Save all shown readings</h2>
+  <p id="bulkSummary" class="meta" style="margin:0"></p>
+  <label id="bulkFlagWrap"><input type="checkbox" id="bulkFlagged" style="width:auto;margin-right:6px">Also save the readings with a problem flag, exactly as shown</label>
+  <p id="bulkProgress" class="hint" style="margin:0"></p>
+  <div class="actions"><button class="primary" type="button" id="bulkGo">Save</button><button type="button" id="bulkCancel">Cancel</button></div>
+</div></dialog>
+<dialog id="clearDlg"><div class="stack" style="padding:18px;max-width:520px">
+  <h2 style="margin:0">Clear records</h2>
+  <p class="meta" style="margin:0">This permanently deletes readings for everyone using this site. Download a CSV or JSON copy first if you may need them.</p>
+  <label><input type="radio" name="clrScope" id="clrAll" value="all" checked style="width:auto;margin-right:6px">Everything: all readings, uploaded files and their page images</label>
+  <label><input type="radio" name="clrScope" id="clrRange" value="range" style="width:auto;margin-right:6px">Only readings dated</label>
+  <div class="row"><div class="grow"><label for="clrFrom">From</label><input type="date" id="clrFrom"></div><div class="grow"><label for="clrTo">To</label><input type="date" id="clrTo"></div></div>
+  <p id="clrCount" class="msg" style="margin:0"></p>
+  <div><label for="clrPw">Team password (to confirm)</label><input type="password" id="clrPw" autocomplete="off"></div>
+  <p id="clrMsg" class="hint" style="margin:0"></p>
+  <div class="actions"><button class="bad" type="button" id="clrGo">Delete permanently</button><button type="button" id="clrCancel">Cancel</button></div>
+</div></dialog>
 <dialog id="zoom"><div class="dbar"><span id="zoomTitle" class="meta"></span><button type="button" id="zoomClose">Close</button></div><img id="zoomImg" alt=""></dialog>
 <div class="toast" id="toast" hidden></div>
 
@@ -294,7 +319,7 @@ function showTab(t){
 $("xMonth").value = today().slice(0,7);
 function setType(t){
   S.type=t; $("typeBook").setAttribute("aria-pressed",t==="book"); $("typeGas").setAttribute("aria-pressed",t==="gas");
-  $("bookOpts").hidden = $("bookHint").hidden = t!=="book"; $("gasOpts").hidden = $("gasHint").hidden = t!=="gas";
+  $("bookOpts").hidden = $("bookHint").hidden = t!=="book"; $("gasHint").hidden = t!=="gas";
 }
 $("typeBook").onclick=()=>setType("book"); $("typeGas").onclick=()=>setType("gas");
 const drop=$("drop");
@@ -419,15 +444,18 @@ async function processFile(file, type){
   try{
     if(file.size>MAX_MB*1024*1024){J.set(`Larger than ${MAX_MB} MB. Export the photo or PDF at a smaller size.`,100,"rejected","rejected");return}
     const isPdf = file.type==="application/pdf" || /\.pdf$/i.test(file.name);
-    const buf=await file.arrayBuffer(); const hash=(await sha256(buf)).slice(0,40);
-    if(S.documents.has(hash)){J.set(`Already uploaded on ${S.documents.get(hash).uploadedAt?.slice(0,10)}; nothing imported twice.`,100,"duplicate","");return}
+    const buf=await file.arrayBuffer(); const onlyD=$("onlyDate").value||"";
+    // the same file can be imported again for a DIFFERENT "only this date", never twice for the same one
+    const hash=(await sha256(buf)).slice(0,40)+(onlyD?"-d"+onlyD.replace(/-/g,""):"");
+    if(S.documents.has(hash)){J.set(`Already uploaded on ${S.documents.get(hash).uploadedAt?.slice(0,10)}${onlyD?` for ${onlyD}`:""}; nothing imported twice.`,100,"duplicate","");return}
     J.set("Opening the file…",5,"working");
     let pages;
     try{ pages = isPdf ? await pdfPages(file,(i,n)=>J.set(`Rendering page ${i} of ${n}…`,5+15*i/n)) : [await imagePage(file)] }
     catch(e){J.set("The file could not be opened. It may be damaged or in an unsupported format.",100,"failed","rejected");return}
+    const only=$("onlyDate").value||null;
     const meta = type==="gas"
-      ? {only:$("gasOnly").value||null}
-      : {slot:$("bookSlot").value, date:$("bookDate").value||null};
+      ? {only}
+      : {slot:$("bookSlot").value, date:$("bookDate").value||null, only};
     const doc={name:file.name, type, sizeBytes:file.size, uploadedAt:new Date().toISOString(), by:S.uid||null, meta, pages:[]};
     // keep the original photo at full quality when storage allows
     if(S.assets && !isPdf && file.size<=20*1024*1024){
@@ -473,7 +501,8 @@ async function processFile(file, type){
     await validateAll();
     const mine=[...S.readings.values()].filter(r=>r.docId===hash);
     const n=k=>mine.filter(r=>r.status===k).length;
-    J.set(`${pages.length} page(s) · ${mine.filter(r=>r.status!=="not_recorded").length} values found · ${n("auto_accepted")} confirmed by cross-check · ${n("needs_review")} to review · ${n("not_recorded")} empty cells`,100,"saved","verified");
+    const skipped=doc.pages.filter(p=>p.skipped).length;
+    J.set(`${pages.length} page(s) · ${mine.filter(r=>r.status!=="not_recorded").length} values found · ${n("auto_accepted")} confirmed by cross-check · ${n("needs_review")} to review · ${n("not_recorded")} empty cells${skipped?` · ${skipped} page(s) of other dates skipped`:""}`,100,"saved","verified");
   }catch(e){ console.error(e); J.set("Something went wrong while saving this file: "+(e?.message||e?.code||e),100,"failed","rejected") }
 }
 async function putReading(r){
@@ -490,6 +519,7 @@ async function saveBookPage(hash, doc, pageRec, ai, aiErr, meta, lastDate){
   else if(ai?.production_date && /^\d{4}-\d{2}-\d{2}$/.test(ai.production_date)){date=ai.production_date;dsrc="handwritten";dconf=Number(ai.date_confidence??.7)}
   else if(role==="page_b" && lastDate){date=lastDate;dsrc="previous page";dconf=.9}
   pageRec.date=date; pageRec.dateSource=dsrc;
+  if(meta.only && date && date!==meta.only){ pageRec.skipped=`dated ${date}, not ${meta.only}`; return role==="page_a"?date:lastDate }
   const base={docId:hash,file:doc.name,page:pageRec.no,time:meta.slot,createdAt:new Date().toISOString(),by:S.uid||null,history:[]};
   if(pageRec.blank) return role==="page_a"?null:lastDate;
   // date as a reviewable item when unsure
@@ -681,8 +711,8 @@ async function validateAll(){
       else st="needs_review";
     }
     const sugg=HUMAN.has(r.status)?null:x.sugg, why=HUMAN.has(r.status)?"":x.why;
-    if(st!==r.status||JSON.stringify(messages)!==JSON.stringify(r.messages||[])||(sugg||null)!==(r.suggestion||null))
-      writes.push([r,{status:st,messages,suggestion:sugg||null,suggestionWhy:why||""}]);
+    if(st!==r.status||JSON.stringify(messages)!==JSON.stringify(r.messages||[])||(sugg||null)!==(r.suggestion||null)||x.issues.length!==(r.problems||0))
+      writes.push([r,{status:st,messages,suggestion:sugg||null,suggestionWhy:why||"",problems:x.issues.length}]);
   }
   for(const [r,patch] of writes){ // one write at a time
     Object.assign(r,patch);
@@ -692,7 +722,7 @@ async function validateAll(){
 }
 
 /* ------------------------------------------------------------------ review actions */
-async function review(id, action, value){
+async function review(id, action, value, opts={}){
   const r=S.readings.get(id); if(!r) return;
   const entry={at:new Date().toISOString(),by:S.uid||null,action,from:r.valueText??r.date??null};
   const patch={};
@@ -704,7 +734,7 @@ async function review(id, action, value){
     if(r.row!=null){ // gas sheet: the date belongs to one row only
       for(const o of [...S.readings.values()]) if(o.docId===r.docId&&o.page===r.page&&o.row===r.row&&o.id!==r.id&&o.date!==value)
         await applyPatch(o,{date:value,dateSource:"reviewer",dateNote:"",history:[...(o.history||[]),{at:entry.at,by:entry.by,action:"date_set_from_row",from:o.date,to:value}]});
-      await validateAll(); return;
+      if(!opts.bulk) await validateAll(); return;
     }
     // move every reading of this page, and of the following page_b that inherited the date
     const doc=S.documents.get(r.docId); const pages=[r.page];
@@ -726,7 +756,7 @@ async function review(id, action, value){
   } else if(action==="reopen"){
     entry.to="reopened"; await applyPatch(r,{status:"needs_review",history:[...(r.history||[]),entry]});
   }
-  await validateAll();
+  if(!opts.bulk) await validateAll();
 }
 async function applyPatch(r,patch){
   try{ await S.db.collection("readings").doc(r.id).update(patch); Object.assign(r,patch) }
@@ -762,13 +792,29 @@ function render(){
   if(S.tab==="review") renderReview(all);
   if(S.tab==="records") renderRecords(all);
 }
+/* the readings the Review tab shows: status mode, then the date and file filters */
+function reviewBase(all){ const mode=$("reviewFilter").value; return all.filter(r=>mode==="open"?r.status==="needs_review":HUMAN.has(r.status)) }
+function reviewList(all){
+  const d=$("revDate").value, f=$("revFile").value;
+  return reviewBase(all).filter(r=>(!d||(d==="none"?!r.date:r.date===d))&&(!f||r.file===f))
+    .sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||(a.file+a.page).localeCompare(b.file+b.page,undefined,{numeric:true})||(a.kind==="date"?-1:b.kind==="date"?1:0)||(SLOT_I[a.time]??9)-(SLOT_I[b.time]??9)||a.key.localeCompare(b.key));
+}
+function fillSelect(sel, entries, allLabel){ // keeps the current choice when it still exists
+  const cur=sel.value, html=`<option value="">${allLabel}</option>`+entries.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join("");
+  if(sel.dataset.html!==html){sel.innerHTML=html;sel.dataset.html=html}
+  sel.value=entries.some(([v])=>v===cur)?cur:"";
+}
 function renderReview(all){
-  const mode=$("reviewFilter").value;
-  const list=all.filter(r=>mode==="open"?r.status==="needs_review":HUMAN.has(r.status))
-    .sort((a,b)=>(a.file+a.page).localeCompare(b.file+b.page,undefined,{numeric:true})||(a.kind==="date"?-1:b.kind==="date"?1:0)||a.key.localeCompare(b.key));
+  const mode=$("reviewFilter").value, base=reviewBase(all), cnt=new Map(), files=new Map();
+  for(const r of base){const k=r.date||"none";cnt.set(k,(cnt.get(k)||0)+1);files.set(r.file,(files.get(r.file)||0)+1)}
+  fillSelect($("revDate"),[...cnt].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,n])=>[k,`${k==="none"?"No date yet":k} (${n})`]),`All dates (${base.length})`);
+  fillSelect($("revFile"),[...files].sort().map(([k,n])=>[k,`${k} (${n})`]),"All files");
+  const list=reviewList(all);
+  const saveable=list.filter(r=>r.status==="needs_review"&&r.kind!=="note").length;
+  $("bulkBar").hidden=mode!=="open"; $("saveAllBtn").disabled=!saveable||S.bulkBusy; $("saveAllBtn").textContent=`Save all shown (${saveable})`;
   const q=$("queue");
   if(!S.dbReady){q.innerHTML=`<div class="panel empty">Loading saved readings…</div>`;return}
-  if(!list.length){q.innerHTML=`<div class="panel empty">${mode==="open"?"Nothing waiting for review. Upload pages on the Capture tab, or try the sample book.":"No reviewed readings yet."}</div>`;return}
+  if(!list.length){q.innerHTML=`<div class="panel empty">${base.length?"Nothing matches this date or file filter.":mode==="open"?"Nothing waiting for review. Upload pages on the Capture tab, or try the sample book.":"No reviewed readings yet."}</div>`;return}
   const focusId=document.activeElement?.closest?.(".card")?.dataset.id;
   const typed=new Map(); q.querySelectorAll(".card").forEach(c=>{const i=c.querySelector("input");if(i&&i.value!==c.dataset.orig)typed.set(c.dataset.id,i.value)});
   q.innerHTML=list.slice(0,200).map(r=>{
@@ -818,7 +864,80 @@ $("queue").addEventListener("keydown",e=>{
   else if(e.altKey&&(e.key==="n"||e.key==="N")){e.preventDefault();card.querySelector('[data-act="not_recorded"]')?.click()}
 });
 $("queue").addEventListener("focusin",e=>{document.querySelectorAll(".card.focus").forEach(c=>c.classList.remove("focus"));e.target.closest(".card")?.classList.add("focus")});
-$("reviewFilter").onchange=render;
+$("reviewFilter").onchange=render; $("revDate").onchange=render; $("revFile").onchange=render;
+
+/* ---- Save all shown: every listed reading saved as checked, with what the reviewer typed */
+function bulkPlan(){
+  const typed=new Map(); $("queue").querySelectorAll(".card").forEach(c=>{const i=c.querySelector("input"); if(i) typed.set(c.dataset.id,i.value.trim())});
+  const plan={dates:[],nums:[],flagged:[],empty:[]};
+  for(const r of reviewList([...S.readings.values()])){
+    if(r.status!=="needs_review"||r.kind==="note") continue;
+    const v=typed.has(r.id)?typed.get(r.id):(r.kind==="date"?(r.valueText||r.suggestion||""):(r.valueText||""));
+    if(r.kind==="date"){ (/^\d{4}-\d{2}-\d{2}$/.test(v)?plan.dates:plan.empty).push([r,v]); continue }
+    const p=parseNum(v,fieldOf(r)); if(p.value==null){plan.empty.push([r,v]);continue}
+    const edited=typed.has(r.id)&&v!==(r.valueText||"");
+    ((r.problems||0)>0&&!edited?plan.flagged:plan.nums).push([r,v]);
+  }
+  return plan;
+}
+$("saveAllBtn").onclick=()=>{
+  const p=bulkPlan(), n=p.dates.length+p.nums.length;
+  $("bulkSummary").innerHTML=`<b>${n}</b> reading(s) will be saved as checked${p.dates.length?` (including ${p.dates.length} date(s))`:""}.`+
+    (p.flagged.length?` <b>${p.flagged.length}</b> have a problem flag (for example lower than the shift before) and are left for you unless you tick the box.`:"")+
+    (p.empty.length?` <b>${p.empty.length}</b> have no number or date yet and stay in the list.`:"");
+  $("bulkFlagWrap").hidden=!p.flagged.length; $("bulkFlagged").checked=false; $("bulkProgress").textContent="";
+  $("bulkGo").disabled=!n&&!p.flagged.length; $("bulkDlg").showModal();
+};
+$("bulkCancel").onclick=()=>$("bulkDlg").close();
+$("bulkGo").onclick=async()=>{
+  const p=bulkPlan(), nums=$("bulkFlagged").checked?[...p.nums,...p.flagged]:p.nums, total=p.dates.length+nums.length;
+  if(!total){$("bulkDlg").close();return}
+  S.bulkBusy=true; $("bulkGo").disabled=$("bulkCancel").disabled=true; let done=0, failed=0;
+  const step=async([r,v])=>{ try{ await review(r.id, r.kind==="date"?"correct":(v===(r.valueText||"")?"approve":"correct"), v, {bulk:true}) }catch(e){failed++}
+    done++; $("bulkProgress").textContent=`Saving ${done} of ${total}…` };
+  try{
+    for(const it of p.dates) await step(it);               // dates first: they move readings to their day
+    for(let i=0;i<nums.length;i+=4) await Promise.all(nums.slice(i,i+4).map(step));
+    $("bulkProgress").textContent="Re-checking…"; await validateAll();
+  } finally {
+    S.bulkBusy=false; $("bulkGo").disabled=$("bulkCancel").disabled=false; $("bulkDlg").close(); render();
+    toast(failed?`Saved ${total-failed}, ${failed} could not be saved. Try again.`:`Saved ${total} reading(s)`);
+  }
+};
+
+/* ---- Clear records (team password required on the server) */
+function clearPlan(){
+  const all=[...S.readings.values()];
+  if($("clrAll").checked) return {all:true, readings:all.length, documents:S.documents.size};
+  const a=$("clrFrom").value, b=$("clrTo").value||a; if(!a) return null;
+  const [lo,hi]=a<=b?[a,b]:[b,a];
+  const ids=new Set(all.filter(r=>r.date&&r.date>=lo&&r.date<=hi).map(r=>r.id));
+  const docs=[...S.documents.keys()].filter(d=>all.some(r=>r.docId===d&&ids.has(r.id))&&!all.some(r=>r.docId===d&&!ids.has(r.id)));
+  return {ids:[...ids], docs, readings:ids.size, documents:docs.length, lo, hi};
+}
+function showClearCount(){
+  const p=clearPlan();
+  $("clrCount").textContent=!p?"Pick the first date (and the last, for a range).":
+    p.all?`Deletes all ${p.readings} reading(s) and ${p.documents} uploaded file(s) with their page images.`:
+    `Deletes ${p.readings} reading(s) dated ${p.lo}${p.hi!==p.lo?" to "+p.hi:""}${p.documents?`, and ${p.documents} uploaded file(s) that hold nothing else`:""}.`;
+  $("clrGo").disabled=!p||!p.readings&&!p.documents;
+}
+$("clearBtn").onclick=()=>{ $("clrPw").value=""; $("clrMsg").textContent=""; showClearCount(); $("clearDlg").showModal() };
+["clrAll","clrRange","clrFrom","clrTo"].forEach(id=>$(id).addEventListener("input",()=>{ if(id==="clrFrom"||id==="clrTo") $("clrRange").checked=true; showClearCount() }));
+$("clrCancel").onclick=()=>$("clearDlg").close();
+$("clrGo").onclick=async()=>{
+  const p=clearPlan(), pw=$("clrPw").value; if(!p) return;
+  if(!pw){$("clrMsg").textContent="Type the team password to confirm.";return}
+  $("clrGo").disabled=true; $("clrMsg").textContent="Deleting…";
+  try{
+    const res=await S.db.clear(p.all?{password:pw,all:true}:{password:pw,readings:p.ids,documents:p.docs});
+    for(const id of p.all?[...S.readings.keys()]:p.ids) S.readings.delete(id);
+    for(const d of p.all?[...S.documents.keys()]:p.docs) S.documents.delete(d);
+    $("clearDlg").close(); render();
+    toast(`Deleted ${res.readings} reading(s) and ${res.documents} file(s)`+(res.imageError?". Page images could not all be removed from storage.":""));
+  }catch(e){ $("clrMsg").textContent=e?.code==="wrong_password"?"That is not the team password.":"Could not delete: "+(e?.message||e?.code||"error") }
+  finally{ $("clrGo").disabled=false }
+};
 $("autoAcceptToggle").onchange=async e=>{
   S.settings.autoAcceptAI=e.target.value==="on";
   try{await S.db?.doc("config/settings").set({autoAcceptAI:S.settings.autoAcceptAI})}catch(err){toast("Only editors can change this setting")}
@@ -885,16 +1004,39 @@ $("xBtn").onclick=async()=>{
     const before=countF();
     const mode=$("xMode").value, hfoOk=$("xHfo").checked;
     const rep={written:[],present:[],conflict:[],replaced:[],pending:[],held:[],dup:[]};
-    const pre=`${y}-${String(m).padStart(2,"0")}-`;
-    const rows=[...S.readings.values()].filter(r=>r.kind==="counter"&&r.date&&r.date.startsWith(pre)&&EXCEL_KEY_BY_TAG[r.tag]);
+    const mm=String(m).padStart(2,"0"), fromTemplate=!base;
+    // 1) every sheet laid out like the gas sheet: find its columns and the row of each date + shift.
+    //    Your own workbook: the DATE already written on each day block decides the rows (same cells as yours);
+    //    blank date cells, and the built-in template, take the day number of the block in the month above.
+    const layouts=[], dateSrc={sheet:0,month:0};
+    for(const sh of wb.worksheets){
+      const L=excelLayout(sh); if(!L) continue;
+      const rowOf=new Map(); let block=0, cur=null;
+      for(let r=L.first;r<=sh.rowCount;r++){
+        const slot=slotOf(sh.getCell(r,L.timeCol).value); if(!slot) continue;
+        if(slot==="14:00"){
+          block++; cur=null;
+          const dc=L.dateCol?sh.getCell(r,L.dateCol):null, own=dc&&!fromTemplate?cellDate(dc.value,y):null;
+          if(own){cur=own;dateSrc.sheet++}
+          else if(block<=ndays){
+            cur=`${y}-${mm}-${String(block).padStart(2,"0")}`; dateSrc.month++;
+            if(dc&&!dc.formula&&!dc.sharedFormula&&(fromTemplate||dc.value==null||dc.value==="")){dc.value=new Date(Date.UTC(y,m-1,block));dc.numFmt="d-mmm"}
+          }
+        }
+        if(cur&&!rowOf.has(`${cur}|${slot}`)) rowOf.set(`${cur}|${slot}`,r);
+      }
+      layouts.push({sh,L,rowOf});
+    }
+    if(!layouts.length) throw new Error("No sheet laid out like the gas counter sheet was found (a TIME column, and FO1-FO3 under GAS COUNTER and FURNACE COUNTER headings).");
+    const inBook=new Set(layouts.flatMap(x=>[...x.rowOf.keys()].map(k=>k.split("|")[0])));
+    // 2) readings for the dates in the workbook, grouped by column + date + shift
+    const rows=[...S.readings.values()].filter(r=>r.kind==="counter"&&r.date&&inBook.has(r.date)&&EXCEL_KEY_BY_TAG[r.tag]);
     const per=new Map();
     for(const r of rows){
       if(r.status==="needs_review"){rep.pending.push(r);continue}
-      if(!USABLE.has(r.status)||r.value==null||EXCEL.slots[r.time]==null) continue;
-      const k=`${EXCEL_KEY_BY_TAG[r.tag]}|${+r.date.slice(8)}|${r.time}`; (per.get(k)||per.set(k,[]).get(k)).push(r);
+      if(!USABLE.has(r.status)||r.value==null||SLOT_I[r.time]==null) continue;
+      const k=`${EXCEL_KEY_BY_TAG[r.tag]}|${r.date}|${r.time}`; (per.get(k)||per.set(k,[]).get(k)).push(r);
     }
-    for(const ws of EXCEL.sheets){ const sh=wb.getWorksheet(ws.name); if(!sh) continue;
-      for(let d=1;d<=ndays;d++){const c=sh.getCell(`${ws.date}${EXCEL.first+(d-1)*EXCEL.perDay}`);c.value=new Date(Date.UTC(y,m-1,d));c.numFmt="d-mmm"} }
     const rank={verified:0,corrected:0,auto_accepted:1};
     for(const [k,list] of per){
       const [ekey,day,slot]=k.split("|"); list.sort((a,b)=>rank[a.status]-rank[b.status]);
@@ -902,41 +1044,85 @@ $("xBtn").onclick=async()=>{
       if(new Set(top.map(r=>r.value)).size>1){rep.dup.push({ekey,day,slot,values:top.map(r=>r.valueText).join(" / ")});continue}
       const r=list[0];
       if(r.unitUnconfirmed&&!hfoOk){rep.held.push(r);continue}
-      for(const ws of EXCEL.sheets){
-        const col=ws.cols[ekey]; const sh=wb.getWorksheet(ws.name); if(!col||!sh) continue;
-        const ref=`${col}${EXCEL.first+(day-1)*EXCEL.perDay+EXCEL.slots[slot]}`; const c=sh.getCell(ref);
-        const e={sheet:ws.name,cell:ref,value:r.valueText,tag:r.tag,date:r.date,time:slot,status:r.status};
+      for(const {sh,L,rowOf} of layouts){
+        const col=L.cols[ekey], row=rowOf.get(`${day}|${slot}`); if(!col||!row) continue;
+        const ref=`${col}${row}`; const c=sh.getCell(ref);
+        const e={sheet:sh.name,cell:ref,value:r.valueText,tag:r.tag,date:r.date,time:slot,status:r.status};
         if(c.formula||c.sharedFormula){rep.conflict.push({...e,why:"cell has a formula"});continue}
         const cur=c.value;
         const nf="0."+"0".repeat(Math.max(3,(String(r.valueText||"").split(".")[1]||"").length));
         if(cur==null||cur===""){c.value=r.value;c.numFmt=nf;rep.written.push(e)}
         else if(typeof cur==="number"&&Math.abs(cur-r.value)<1e-6) rep.present.push(e);
         else if(mode==="update"&&(r.status==="verified"||r.status==="corrected")){rep.replaced.push({...e,old:cur});c.value=r.value;c.numFmt=nf}
-        else rep.conflict.push({...e,why:`already holds ${typeof cur==="object"?JSON.stringify(cur):cur}`});
+        else rep.conflict.push({...e,why:`already holds ${typeof cur==="object"?JSON.stringify(cur):cur}${mode==="update"?" (only human-verified values replace it)":""}`});
       }
     }
     const after=countF();
     const outBuf=await wb.xlsx.writeBuffer();
-    const name=`Gas_and_Furnace_FQ_${y}-${String(m).padStart(2,"0")}.xlsx`;
+    const name=base?base.name.replace(/\.xlsx$/i,"")+"_updated.xlsx":`Gas_and_Furnace_FQ_${y}-${mm}.xlsx`;
     const tbl=(title,items,cols)=>items.length?`<h2>${title}</h2><div class="tablewrap"><table><thead><tr>${cols.map(c=>`<th>${c[0]}</th>`).join("")}</tr></thead><tbody>${items.map(i=>`<tr>${cols.map(c=>`<td class="${c[2]||""}">${esc(typeof c[1]==="function"?c[1](i):i[c[1]])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:"";
     out.innerHTML=`<div class="stats" style="margin-top:18px">
         <div class="stat"><b>${rep.written.length}</b><span>Cells written</span></div>
+        <div class="stat"><b>${rep.replaced.length}</b><span>Updated</span></div>
         <div class="stat"><b>${rep.present.length}</b><span>Already there</span></div>
         <div class="stat"><b>${rep.conflict.length+rep.dup.length}</b><span>Skipped (conflict)</span></div>
         <div class="stat"><b>${rep.pending.length}</b><span>Waiting for review</span></div>
         <div class="stat"><b>${rep.held.length}</b><span>Held (HFO unit)</span></div></div>
-      <p class="msg ${after===before?"ok":"bad"}" style="margin-top:12px">${after===before?`All ${before} template formulas kept.`:`Formula count changed (${before} → ${after}). Do not use this file.`} Dates set for ${ndays} days of ${esc($("xMonth").value)}.</p>
+      <p class="msg ${after===before?"ok":"bad"}" style="margin-top:12px">${after===before?`All ${before} template formulas kept.`:`Formula count changed (${before} → ${after}). Do not use this file.`} ${dateSrc.sheet?`Rows matched by the dates already in your workbook: ${dateSrc.sheet} day block(s).`:""} ${dateSrc.month?`Day blocks dated from ${esc($("xMonth").value)}: ${dateSrc.month}.`:""} Sheets used: ${esc(layouts.map(x=>x.sh.name).join(", "))}.</p>
       <div class="row"><button class="primary" type="button" id="xDl">Download ${esc(name)}</button></div>
       ${tbl("Written",rep.written,[["Sheet","sheet"],["Cell","cell","mono"],["Value","value","mono"],["Tag","tag","mono"],["Date","date"],["Time","time"],["Status","status"]])}
+      ${tbl("Updated (old value replaced by the human-verified one)",rep.replaced,[["Sheet","sheet"],["Cell","cell","mono"],["Old","old","mono"],["New","value","mono"],["Date","date"],["Time","time"]])}
       ${tbl("Skipped",rep.conflict,[["Sheet","sheet"],["Cell","cell","mono"],["Value","value","mono"],["Reason","why"]])}
       ${tbl("Different accepted values for the same cell (not written)",rep.dup,[["Column","ekey"],["Day","day"],["Time","slot"],["Values","values","mono"]])}
       ${tbl("Waiting for review (not written)",rep.pending,[["Tag","tag","mono"],["Date","date"],["Time","time"],["Value","valueText","mono"],["File","file"]])}
       ${tbl("Held until the HFO unit is confirmed",rep.held,[["Tag","tag","mono"],["Date","date"],["Value","valueText","mono"]])}`;
     $("xDl").onclick=()=>save(name,new Blob([outBuf]));
-    if(!rep.written.length&&!rep.present.length) toast("No accepted counter readings for this month yet");
+    if(!rep.written.length&&!rep.present.length&&!rep.replaced.length) toast("No accepted counter readings for these dates yet");
   }catch(e){ console.error(e); out.innerHTML=`<p class="msg bad">${esc(e.message||"The workbook could not be built.")} If you uploaded your own copy, check it is the Gas and Furnace FQ format (.xlsx).</p>` }
   finally{ btn.disabled=false }
 };
+
+/* workbook layout helpers: work on the template and on any copy laid out like the gas counter sheet */
+const xText=v=>v==null?"":typeof v==="object"?(v.richText?v.richText.map(t=>t.text).join(""):"result" in v?xText(v.result):v instanceof Date?"":String(v.text??"")):String(v);
+function excelLayout(sh){
+  for(let r=1;r<=Math.min(20,sh.rowCount);r++){
+    const row=sh.getRow(r); let timeCol=null, dateCol=null;
+    row.eachCell({includeEmpty:false},(c,col)=>{const t=xText(c.value).trim().toUpperCase(); if(t==="TIME")timeCol=col; if(t==="DATE")dateCol=col});
+    if(!timeCol) continue;
+    const cols={};
+    for(const rr of [r+1,r]) sh.getRow(rr).eachCell({includeEmpty:false},(c,col)=>{
+      const mt=xText(c.value).trim().toUpperCase().replace(/\s+/g,"").match(/^F[O0]?0?([1-3])$/); if(!mt) return;
+      let g=""; for(let k=col;k>=1&&!g;k--) g=xText(row.getCell(k).value).trim().toUpperCase();   // heading over this column
+      const grp=/GAS/.test(g)?"GAS":/FURN|HFO|OIL/.test(g)?"HFO":null; const key=grp&&`${grp}_FO${mt[1]}`;
+      if(key&&!cols[key]) cols[key]=sh.getColumn(col).letter;
+    });
+    if(Object.keys(cols).length) return {timeCol,dateCol,cols,first:r+1};
+  }
+  return null;
+}
+function slotOf(v){
+  if(v==null) return null;
+  let h=null;
+  if(v instanceof Date) h=v.getUTCHours();
+  else if(typeof v==="number") h=v<1?Math.round(v*24)%24:null;
+  else if(typeof v==="object") return "result" in v?slotOf(v.result):slotOf(xText(v));
+  else { const mt=String(v).trim().match(/^(\d{1,2})[:.](\d{2})/); if(mt) h=+mt[1] }
+  return h===14?"14:00":h===22?"22:00":h===6?"06:00":null;
+}
+const MON=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function cellDate(v,year){
+  if(v==null||v==="") return null;
+  if(v instanceof Date) return isNaN(v)?null:v.toISOString().slice(0,10);
+  if(typeof v==="number") return v>20000&&v<80000?new Date(Date.UTC(1899,11,30)+v*864e5).toISOString().slice(0,10):null;
+  if(typeof v==="object") return "result" in v?cellDate(v.result,year):cellDate(xText(v),year);
+  const t=String(v).trim();
+  let mt=t.match(/^(\d{4})-(\d{2})-(\d{2})/); if(mt) return `${mt[1]}-${mt[2]}-${mt[3]}`;
+  mt=t.match(/^(\d{1,2})[\s\-\/.]*([A-Za-z]{3})[A-Za-z]*\.?(?:[\s\-\/.,]*(\d{2,4}))?$/);
+  if(mt){ const mo=MON.indexOf(mt[2].toLowerCase()); if(mo<0) return null; let yy=mt[3]?+mt[3]:year; if(yy<100) yy+=2000;
+    const d=new Date(Date.UTC(yy,mo,+mt[1])); return d.getUTCMonth()===mo?d.toISOString().slice(0,10):null }
+  return null;
+}
+$("xBase").addEventListener("change",()=>{ if($("xBase").files[0]) $("xMode").value="update" });
 
 /* ------------------------------------------------------------------ start */
 try{const t=localStorage.getItem("lbd.tab");if(t&&document.querySelector(`[data-panel="${t}"]`))showTab(t)}catch(e){}
